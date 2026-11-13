@@ -3304,10 +3304,12 @@ fn walk_stopped(nodes: [JqAt], e: ?jqerror.JqError) -> JqWalk []
 // stops it, so `path(limit(1; recurse(.)))` reads one place and not a
 // ceiling's worth.
 //
-// The parser has already refused a `path(f)` whose `f` is not a path
-// expression (`jqlang.is_path_expression`), so the last arm is
-// unreachable from a parsed program and is here because a match has to
-// end somewhere.
+// The parser refuses a `path(f)` whose `f` is not a path expression
+// (`jqlang.is_path_expression`) where it can tell, which it cannot for a
+// call to a name the program defines: the body or the argument that call
+// reaches is walked here, and one that is not a path expression, such as
+// `def g: 1; path(g)`, ends in the last arm as the fault jq raises at the
+// same point.
 fn walk_each(var r: Run, f: jqlang.JqFilter, input: JsonValueH, prefix: [JsonValueH], d: Int,
              sc: JqScope, at: Int, k: fn(JqAt) -> JqFlow) -> JqFlow []
     if d > r.max_depth
@@ -3368,6 +3370,16 @@ fn walk_each(var r: Run, f: jqlang.JqFilter, input: JsonValueH, prefix: [JsonVal
             if is_more(fl)
                 return walk_each(var r, b, input, prefix, d + 1, sc, at, k)
             fl
+        JqFDefine(_, nm, ps, b, rest)       =>
+            // A `def` in front of a path expression is in force for it, as
+            // `each_define` puts it in force for a value.
+            let back = restoring_at(var r, k)
+            var saved = r.defs
+            r.defs = defs_with(r.defs, JqDef { name: nm, parameters: ps, body: b,
+                                               scope: sc, bindings: r.bindings })
+            let fl = walk_each(var r, rest, input, prefix, d + 1, sc, at, back)
+            r.defs = saved
+            fl
         JqFCall(_, callee, args)            => walk_each_call(var r, callee, args, input, prefix, d, sc, at, k)
         _                                   => JqRaise(bad_arg_error("not a path expression", jqlang.position(f)))
 
@@ -3393,8 +3405,8 @@ fn walk_each_call(var r: Run, callee: jqlang.JqCallee, args: [jqlang.JqFilter], 
                   prefix: [JsonValueH], d: Int, sc: JqScope, at: Int,
                   k: fn(JqAt) -> JqFlow) -> JqFlow []
     match callee
-        JqCDefined(_) => JqRaise(bad_arg_error("not a path expression", at))
-        JqCBuiltin(b) =>
+        JqCDefined(nm) => walk_defined(var r, nm, args, input, prefix, d, sc, at, k)
+        JqCBuiltin(b)  =>
             var saved = r.defs
             let base = list.len(r.defs)
             var i = 0
@@ -3407,6 +3419,65 @@ fn walk_each_call(var r: Run, callee: jqlang.JqCallee, args: [jqlang.JqFilter], 
             let fl = walk_each_builtin(var r, b, base, input, prefix, d, at, k)
             r.defs = saved
             fl
+
+// A call to one of the program's own `def`s, or to a parameter that
+// stands for a filter, inside a path expression.  The call is made as
+// `call_def` makes it, with the arguments pushed as filter entries and
+// the names of the caller and of the definition swapped in around the
+// body, and the body is walked for places instead of evaluated for
+// values: `def f(g): path(g); f(.a)` is `["a"]`, the place the argument
+// names.  A body that is not a path expression fails when the walk reaches
+// it, which is jq's own point of decision.
+fn walk_defined(var r: Run, name: Str, args: [jqlang.JqFilter], input: JsonValueH,
+                prefix: [JsonValueH], d: Int, sc: JqScope, at: Int,
+                k: fn(JqAt) -> JqFlow) -> JqFlow []
+    match find_def_index(r.defs, name, sc)
+        None        => JqRaise(jqerror.error(JqBadArgument,
+                           json.string("no definition of '" + name + "'"), at))
+        Some(index) => walk_call_def(var r, index, args, input, prefix, d, sc, at, k)
+
+fn walk_call_def(var r: Run, index: Int, args: [jqlang.JqFilter], input: JsonValueH,
+                 prefix: [JsonValueH], d: Int, sc: JqScope, at: Int,
+                 k: fn(JqAt) -> JqFlow) -> JqFlow []
+    var entry = r.defs[index]
+    var caller = r.bindings
+    if list.len(args) == 0
+        if list.len(caller) == 0 and list.len(entry.bindings) == 0
+            return walk_each(var r, entry.body, input, prefix, d + 1, entry.scope, at, k)
+        let held = restoring_at(var r, k)
+        r.bindings = entry.bindings
+        let fl = walk_each(var r, entry.body, input, prefix, d + 1, entry.scope, at, held)
+        r.bindings = caller
+        return fl
+    let back = restoring_at(var r, k)
+    var saved = r.defs
+    let base = list.len(r.defs)
+    var i = 0
+    for a in args
+        r.defs = defs_with(r.defs, JqDef { name: param_name(entry.parameters, i),
+                                           parameters: [], body: a,
+                                           scope: JqScope { floor: sc.floor, skip: base + i },
+                                           bindings: caller })
+        i = i + 1
+    r.bindings = entry.bindings
+    let fl = walk_each(var r, entry.body, input, prefix, d + 1, entry.scope, at, back)
+    r.bindings = caller
+    r.defs = saved
+    fl
+
+// `restoring` for a consumer of places.
+fn restoring_at(var r: Run, k: fn(JqAt) -> JqFlow) -> fn(JqAt) -> JqFlow []
+    var bindings = r.bindings
+    var defs = r.defs
+    n =>
+        var inner_bindings = r.bindings
+        var inner_defs = r.defs
+        r.bindings = bindings
+        r.defs = defs
+        let s = k(n)
+        r.bindings = inner_bindings
+        r.defs = inner_defs
+        s
 
 fn walk_each_builtin(var r: Run, b: jqbuiltin.JqBuiltin, base: Int, input: JsonValueH,
                      prefix: [JsonValueH], d: Int, at: Int, k: fn(JqAt) -> JqFlow) -> JqFlow []

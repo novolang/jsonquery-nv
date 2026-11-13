@@ -5,6 +5,26 @@ All notable changes to jsonquery-nv are recorded here. The format is
 package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with the pre-1.0 rule that a breaking change bumps the MINOR number.
 
+## Unreleased
+
+### Fixed
+
+- **`path(g)` with `g` a filter parameter, or a call to a `def`, answers
+  the path the argument names**, as jq 1.7 does: `def f(g): path(g);
+  f(.a)` is `["a"]` and `def g: .a; path(g)` is `["a"]`, where 0.1.2
+  refused both as `bad-path`.  jq decides whether a filter is a path
+  expression when the walk reaches it, so a call to a name the program
+  defines is now read as one by `jqlang.is_path_expression` (it answers
+  `true` for it; a `def` in front of a path expression is read through
+  to the expression that follows it), and `jqeval` walks the body or the
+  argument for places, under the names of the place it was written, as
+  it runs one for values.  A body that is not a path expression fails
+  when the walk reaches it, as in jq (`def f(g): path(g); f(1)` is the
+  run-time fault `bad-argument`, and `path(1)` is still `bad-path` at
+  parse time).  Filed as
+  `bugs/orbit/path-of-a-filter-parameter-is-refused-as-bad-path.md`.
+  Every row of the new test is measured against jq 1.7.
+
 ## 0.1.2 (2026-11-10)
 
 Three readings of jq's grammar and scope are corrected.  Each one made

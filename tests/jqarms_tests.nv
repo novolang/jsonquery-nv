@@ -346,7 +346,7 @@ fn arm_cases() -> [RunCase] []
         RunCase { src: "path(.a | error)", input: "{\"a\":1}",
                   want: "parse:bad-path" },
         RunCase { src: "def g: .a; path(g)", input: "{\"a\":1}",
-                  want: "parse:bad-path" },
+                  want: "[[\"a\"]]" },
         RunCase { src: "path(-.a)", input: "{\"a\":1}",
                   want: "parse:bad-path" },
         RunCase { src: "path([.a])", input: "{\"a\":1}",
@@ -808,14 +808,16 @@ fn tour_cases() -> [TourCase] []
                    want: "render=getpath([\"a\"]) | vars= | defs= | calls=getpath/1 | depth=3 | at=0 | path=yes" },
         TourCase { src: "paths",
                    want: "render=paths | vars= | defs= | calls=paths/0 | depth=1 | at=0 | path=yes" },
+        // A call to a name the program defines is read as a path
+        // expression: jq decides that when the walk reaches it.
         TourCase { src: "def f: .a; f",
-                   want: "render=def f: .a; f | vars= | defs=f | calls= | depth=3 | at=0 | path=no" },
+                   want: "render=def f: .a; f | vars= | defs=f | calls= | depth=3 | at=0 | path=yes" },
         TourCase { src: "def f(\$x): \$x; f(1)",
-                   want: "render=def f(\$x): \$x; f(1) | vars= | defs=f | calls= | depth=3 | at=0 | path=no" },
+                   want: "render=def f(\$x): \$x; f(1) | vars= | defs=f | calls= | depth=3 | at=0 | path=yes" },
         TourCase { src: "def f(g): g | g; f(.a)",
-                   want: "render=def f(g): g | g; f(.a) | vars= | defs=f | calls= | depth=4 | at=0 | path=no" },
+                   want: "render=def f(g): g | g; f(.a) | vars= | defs=f | calls= | depth=4 | at=0 | path=yes" },
         TourCase { src: "def f: .a; def g: .b; f",
-                   want: "render=def f: .a; def g: .b; f | vars= | defs=f,g | calls= | depth=4 | at=0 | path=no" },
+                   want: "render=def f: .a; def g: .b; f | vars= | defs=f,g | calls= | depth=4 | at=0 | path=yes" },
         TourCase { src: "\"\\(1)\\(\"x\")\"",
                    want: "render=\"\\(1)\\(\"x\")\" | vars= | defs= | calls= | depth=2 | at=0 | path=no" },
         TourCase { src: "\"a\\tb\"",
@@ -916,7 +918,7 @@ fn tour_cases() -> [TourCase] []
         // `def f()` loses its parentheses, and a pattern's computed
         // key is copied out as the field it computes.
         TourCase { src: "def f(): 1; f",
-                   want: "render=def f: 1; f | vars= | defs=f | calls= | depth=2 | at=0 | path=no" },
+                   want: "render=def f: 1; f | vars= | defs=f | calls= | depth=2 | at=0 | path=yes" },
         TourCase { src: "reduce .[] as [] (0; .)",
                    want: "render=reduce .[] as [] (0; .) | vars= | defs= | calls= | depth=3 | at=0 | path=no" },
         TourCase { src: "reduce .[] as {} (0; .)",

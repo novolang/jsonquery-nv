@@ -408,6 +408,13 @@ pub fn called_builtins(p: JqProgram) -> [jqbuiltin.JqBuiltin] []
 // because both branches are.  Refusing at parse time is what stops
 // `path(1)` from being a run-time surprise.
 //
+// A call to a name the program defines, a `def` or a parameter that
+// stands for a filter, is read as a path expression: whether it is one
+// depends on the body, or on the argument the caller passed, and jq
+// decides that when the walk reaches it (`def f(g): path(g); f(.a)` is
+// `["a"]`, and `f(1)` is the run-time error "Invalid path expression").
+// The evaluator makes the same decision at the same point.
+//
 // ```novo
 // use jqlang
 //
@@ -423,13 +430,14 @@ pub fn is_path_expression(f: JqFilter) -> Bool []
         JqFPipe(_, a, b)                    => is_path_expression(a) and is_path_expression(b)
         JqFComma(_, a, b)                   => is_path_expression(a) and is_path_expression(b)
         JqFIf(_, _, t, e)                   => is_path_expression(t) and is_path_expression(e)
+        JqFDefine(_, _, _, _, rest)         => is_path_expression(rest)
         JqFTry(_, b, h)                     => is_path_expression(b) and is_empty_call(h)
         JqFBinary(_, JqOpAlternative, a, b) =>
             is_path_expression(a) and is_path_expression(b)
         JqFCall(_, callee, args)            =>
             match callee
                 JqCBuiltin(b) => builtin_is_path(b, args)
-                JqCDefined(_) => false
+                JqCDefined(_) => true
         _                                   => false
 
 // How deeply a filter nests.

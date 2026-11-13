@@ -26,7 +26,9 @@ array.
 A **path** is the part of a filter that names places in the input: `.a.b`,
 `.[0]`, `.users[1:3]`, `..`. A filter every one of whose outputs came from
 somewhere in the input is a **path expression**, and only a path expression can
-be handed to `path(f)`. `.a` is one. `.a + 1` is not.
+be handed to `path(f)`. `.a` is one. `.a + 1` is not. A call to a `def`, or to
+a parameter that stands for a filter, is judged when the walk reaches it, as jq
+does: `def f(g): path(g); f(.a)` answers `["a"]`, and `f(1)` is a run-time fault.
 
 A **builtin** is a filter with a name, such as `length`, `map(f)` or
 `range(n)`. jq overloads a builtin name on the number of arguments it is given,

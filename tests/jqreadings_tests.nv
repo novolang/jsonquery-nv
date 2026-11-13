@@ -14,6 +14,9 @@
 // - A filter argument and a `def` read the `$name`s of the place they
 //   were written.  0.1.1 ran them under the names of the body that
 //   called them.
+// - `path(g)` with `g` a filter parameter, or a `def`, is the path the
+//   argument names: `def f(g): path(g); f(.a)` is `["a"]`.  0.1.2
+//   refused it as `bad-path` at parse time.
 //
 // Every row was measured against jq 1.7 and the package answers the same
 // line.  A row is a program, its input, and the outputs as one line,
@@ -207,3 +210,76 @@ fn test_a_rendering_brackets_by_the_order_the_parser_reads() [io]
                 match jqlang.parse(jqlang.render(p))
                     Err(_) => test.assert(false)
                     Ok(q)  => test.assert_eq_str(jqlang.render(q), c.want)
+
+// `path` through a call to a name the program defines.  jq decides
+// whether the filter is a path expression when the walk reaches it, so a
+// parameter that stands for a filter, a `def` with no parameter and a
+// `def` with parameters all give the places their body or argument names.
+// Rows measured against jq 1.7; the ones that end in `!kind` are jq's
+// run-time "Invalid path expression" error.
+fn defined_path_cases() -> [ReadingCase] []
+    [
+        ReadingCase { src: "def f(g): path(g); f(.a)", input: "{\"a\":1}",
+                      want: "[[\"a\"]]" },
+        ReadingCase { src: "def f(g): path(g); f(.a.b)", input: "{\"a\":{\"b\":2}}",
+                      want: "[[\"a\",\"b\"]]" },
+        ReadingCase { src: "def g: .a; path(g)", input: "{\"a\":1}",
+                      want: "[[\"a\"]]" },
+        ReadingCase { src: "def f: .a; path(f)", input: "{\"a\":1}",
+                      want: "[[\"a\"]]" },
+        ReadingCase { src: "path(def g: .a; g)", input: "{\"a\":1}",
+                      want: "[[\"a\"]]" },
+        ReadingCase { src: "def f(g): path(g); f(.a, .b)", input: "{\"a\":1,\"b\":2}",
+                      want: "[[\"a\"],[\"b\"]]" },
+        ReadingCase { src: "def f(g): path(g | .c); f(.a)", input: "{\"a\":{\"c\":1}}",
+                      want: "[[\"a\",\"c\"]]" },
+        ReadingCase { src: "def f(g): path(.x | g); f(.a)", input: "{\"x\":{\"a\":1}}",
+                      want: "[[\"x\",\"a\"]]" },
+        ReadingCase { src: "def f(g): path(g | g); f(.a)", input: "{\"a\":{\"a\":1}}",
+                      want: "[[\"a\",\"a\"]]" },
+        ReadingCase { src: "def f(g): [path(g)]; f(select(.a))", input: "{\"a\":1}",
+                      want: "[[[]]]" },
+        ReadingCase { src: "def f(g): path(g); f(.a[])", input: "{\"a\":[1,2]}",
+                      want: "[[\"a\",0],[\"a\",1]]" },
+        ReadingCase { src: "def f(g): path(g); def h(x): f(x); h(.a)", input: "{\"a\":1}",
+                      want: "[[\"a\"]]" },
+        ReadingCase { src: "def f(g; h): path(g | h); f(.a; .b)", input: "{\"a\":{\"b\":1}}",
+                      want: "[[\"a\",\"b\"]]" },
+        ReadingCase { src: "def f(g): path(g); f(first(.a, .b))", input: "{\"a\":1,\"b\":2}",
+                      want: "[[\"a\"]]" },
+        ReadingCase { src: "def f(g): path(g); f(.a // .b)", input: "{\"b\":1}",
+                      want: "[[\"b\"]]" },
+        ReadingCase { src: "def f(g): path(g); f(if .a then .b else .c end)", input: "{\"a\":1,\"b\":2}",
+                      want: "[[\"b\"]]" },
+        ReadingCase { src: "def f(g): path(g); f(getpath([\"a\",\"b\"]))", input: "{\"a\":{\"b\":1}}",
+                      want: "[[\"a\",\"b\"]]" },
+        ReadingCase { src: "def f(g): path(g); f(recurse)", input: "[1]",
+                      want: "[[],[0]]" },
+        ReadingCase { src: "def f(g): path(g); f(empty)", input: "{\"a\":1}",
+                      want: "[]" },
+        ReadingCase { src: "def f(g): path(g); def g: .z; f(g)", input: "{\"a\":1}",
+                      want: "[[\"z\"]]" },
+        ReadingCase { src: "def f(g): [path(g)]; def h: 1 as \$x | f(select(. == \$x)); 2 as \$x | h", input: "1",
+                      want: "[[[]]]" },
+        ReadingCase { src: "def h(x): x | .b; path(h(.a))", input: "{\"a\":{\"b\":1}}",
+                      want: "[[\"a\",\"b\"]]" },
+        ReadingCase { src: "def h(x; y): x | y; path(h(.a; .b))", input: "{\"a\":{\"b\":1}}",
+                      want: "[[\"a\",\"b\"]]" },
+        ReadingCase { src: "def f(g): path(g); 1 as \$x | f(select(. == \$x))", input: "1",
+                      want: "[[]]" },
+        ReadingCase { src: "def f(g): path(g); 1 as \$x | 2 as \$y | f(select(. == \$y))", input: "1",
+                      want: "[]" },
+        ReadingCase { src: "def h(x): x | select(. == 1); 5 as \$y | path(h(select(. != \$y)))", input: "1",
+                      want: "[[]]" },
+        ReadingCase { src: "def g: 1; path(g)", input: "{\"a\":1}",
+                      want: "[]!bad-argument" },
+        ReadingCase { src: "def f(g): path(g); f(1)", input: "{\"a\":1}",
+                      want: "[]!bad-argument" },
+        ReadingCase { src: "def f(g): path(g); f(.a + 1)", input: "{\"a\":1}",
+                      want: "[]!bad-argument" }]
+
+@test
+fn test_path_through_a_defined_filter_is_the_place_it_names() [io]
+    for c in defined_path_cases()
+        test.case("${c.src} over ${c.input}")
+        test.assert_eq_str(answer(c.src, c.input), c.want)
