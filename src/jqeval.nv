@@ -3116,10 +3116,10 @@ fn ascii_fold(s: Str, up: Bool) -> Str []
 fn fold_char(c: Str, up: Bool) -> Str []
     let b = str.byte_at(c, 0) ?? -1
     if up
-        if b >= 'a' and b <= 'z'
+        if ascii.is_lower(b)
             return str.from_char(b - 32)
         return c
-    if b >= 'A' and b <= 'Z'
+    if ascii.is_upper(b)
         return str.from_char(b + 32)
     c
 

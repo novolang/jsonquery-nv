@@ -554,15 +554,6 @@ fn byte(s: Scan, k: Int) -> Int
 fn here(s: Scan) -> Int
     byte(s, 0)
 
-fn is_digit(c: Int) -> Bool
-    c >= '0' and c <= '9'
-
-fn is_word_first(c: Int) -> Bool
-    c >= 'A' and c <= 'Z' or c >= 'a' and c <= 'z' or c == '_'
-
-fn is_word_byte(c: Int) -> Bool
-    is_word_first(c) or is_digit(c)
-
 // Whitespace, and jq's `#` comment, which runs to the end of the line.
 fn skip_space(var s: Scan)
     var done = false
@@ -578,11 +569,11 @@ fn skip_space(var s: Scan)
 
 // An identifier, consuming it.  The empty string when there is none.
 fn take_word(var s: Scan) -> Str
-    if not is_word_first(here(s))
+    if not ascii.is_ident_start(here(s))
         return ""
     var k = s.i
     let n = str.len(s.text)
-    while k < n and is_word_byte(str.byte_at(s.text, k) ?? 0)
+    while k < n and ascii.is_ident(str.byte_at(s.text, k) ?? 0)
         k = k + 1
     let out = str.slice(s.text, s.i, k)
     s.i = k
@@ -590,11 +581,11 @@ fn take_word(var s: Scan) -> Str
 
 // The identifier at the cursor, without consuming it.
 fn peek_word(s: Scan) -> Str
-    if not is_word_first(here(s))
+    if not ascii.is_ident_start(here(s))
         return ""
     var k = s.i
     let n = str.len(s.text)
-    while k < n and is_word_byte(str.byte_at(s.text, k) ?? 0)
+    while k < n and ascii.is_ident(str.byte_at(s.text, k) ?? 0)
         k = k + 1
     str.slice(s.text, s.i, k)
 
@@ -628,20 +619,20 @@ fn can_start(s: Scan) -> Bool
 fn parse_number(var s: Scan, at: Int) -> JqFilter
     var k = s.i
     let n = str.len(s.text)
-    while k < n and is_digit(str.byte_at(s.text, k) ?? 0)
+    while k < n and ascii.is_digit(str.byte_at(s.text, k) ?? 0)
         k = k + 1
-    if k + 1 < n and (str.byte_at(s.text, k) ?? 0) == 46 and is_digit(str.byte_at(s.text, k + 1) ?? 0)
+    if k + 1 < n and (str.byte_at(s.text, k) ?? 0) == 46 and ascii.is_digit(str.byte_at(s.text, k + 1) ?? 0)
         k = k + 1
-        while k < n and is_digit(str.byte_at(s.text, k) ?? 0)
+        while k < n and ascii.is_digit(str.byte_at(s.text, k) ?? 0)
             k = k + 1
     if k < n and ((str.byte_at(s.text, k) ?? 0) == 101 or (str.byte_at(s.text, k) ?? 0) == 69)
         var j = k + 1
         let sign = str.byte_at(s.text, j) ?? -1
         if sign == '+' or sign == '-'
             j = j + 1
-        if j < n and is_digit(str.byte_at(s.text, j) ?? -1)
+        if j < n and ascii.is_digit(str.byte_at(s.text, j) ?? -1)
             k = j
-            while k < n and is_digit(str.byte_at(s.text, k) ?? 0)
+            while k < n and ascii.is_digit(str.byte_at(s.text, k) ?? 0)
                 k = k + 1
         else
             fault_at(var s, JqBadNumber, at, j + 1, "")
@@ -654,22 +645,12 @@ fn parse_number(var s: Scan, at: Int) -> JqFilter
             JqFIdentity(at)
         Some(f) => JqFLiteral(at, JqLNumber(f))
 
-// One hex digit, -1 when the byte is not one.
-fn hex_value(c: Int) -> Int
-    if c >= '0' and c <= '9'
-        return c - 48
-    if c >= 'a' and c <= 'f'
-        return c - 87
-    if c >= 'A' and c <= 'F'
-        return c - 55
-    0 - 1
-
 // Four hex digits at `k`, or -1.
 fn hex4(s: Scan, k: Int) -> Int
     var v = 0
     var j = 0
     while j < 4
-        let d = hex_value(str.byte_at(s.text, k + j) ?? -1)
+        let d = ascii.hex_value(str.byte_at(s.text, k + j) ?? -1)
         if d < 0
             return 0 - 1
         v = v * 16 + d
@@ -836,7 +817,7 @@ fn delegate(var s: Scan, text: Str, at: Int) -> ?jpquery.JpQuery
 // follows.
 fn scan_name_step(var s: Scan) -> Str
     let c = here(s)
-    if is_word_first(c)
+    if ascii.is_ident_start(c)
         return "['" + take_word(var s) + "']"
     if c == '"'
         match scan_text_until(var s, 34)
@@ -923,7 +904,7 @@ fn parse_path_at(var s: Scan, at: Int) -> JqFilter
                 s.i = s.i + 1
                 let nm = scan_name_step(var s)
                 if nm == ""
-                    if is_digit(here(s))
+                    if ascii.is_digit(here(s))
                         fault_at(var s, JqBadNumber, s.i - 1, s.i + 1, "")
                     done = true
                 else
@@ -1437,9 +1418,9 @@ fn parse_atom(var s: Scan) -> JqFilter
             return inner
         fault_at(var s, JqUnclosedBracket, at, at + 1, "")
         return inner
-    if is_digit(c)
+    if ascii.is_digit(c)
         return parse_number(var s, at)
-    if is_word_first(c)
+    if ascii.is_ident_start(c)
         if peek_word(s) == "if"
             return parse_if_at(var s, at)
         if peek_word(s) == "try"
@@ -1534,7 +1515,7 @@ fn parse_object_field(var s: Scan) -> ?JqField
             return None
         s.i = s.i + 1
         return Some(JqField { key: k, value: parse_field_value(var s) })
-    if is_word_first(c)
+    if ascii.is_ident_start(c)
         let nm = take_word(var s)
         skip_space(var s)
         if here(s) == 58
@@ -1622,7 +1603,7 @@ fn keyword_literal(nm: Str) -> JqLiteral
 // of the three refusals that name what was wrong.
 fn parse_call_at(var s: Scan, at: Int) -> JqFilter
     let nm = take_word(var s)
-    // cov: skip — the only caller checks is_word_first before the word is read, so take_word never answers empty
+    // cov: skip — the only caller checks ascii.is_ident_start before the word is read, so take_word never answers empty
     if nm == ""
         fault_at(var s, JqUnexpectedByte, at, at + 1, "")
         return JqFIdentity(at)
@@ -2077,12 +2058,12 @@ fn is_empty_call(f: JqFilter) -> Bool
 fn is_word_name(s: Str) -> Bool
     if str.len(s) == 0
         return false
-    if not is_word_first(str.byte_at(s, 0) ?? -1)
+    if not ascii.is_ident_start(str.byte_at(s, 0) ?? -1)
         return false
     var k = 1
     var ok = true
     while k < str.len(s)
-        if not is_word_byte(str.byte_at(s, k) ?? -1)
+        if not ascii.is_ident(str.byte_at(s, k) ?? -1)
             ok = false
         k = k + 1
     ok

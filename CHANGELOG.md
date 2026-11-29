@@ -25,6 +25,13 @@ with the pre-1.0 rule that a breaking change bumps the MINOR number.
   `bugs/orbit/path-of-a-filter-parameter-is-refused-as-bad-path.md`.
   Every row of the new test is measured against jq 1.7.
 
+## 0.1.3 — 2026-11-29
+
+### Changed
+
+- jqlang calls `ascii.is_digit`, `ascii.is_ident_start`, `ascii.is_ident` and `ascii.hex_value` where it held a private `is_digit`, `is_word_first`, `is_word_byte` and `hex_value`, and the case folding of jqeval calls `ascii.is_lower` and `ascii.is_upper`.  No signature and no answer changes.
+- The toolchain floor is 0.26.3, the release that has these calls.
+
 ## 0.1.2 (2026-11-10)
 
 Three readings of jq's grammar and scope are corrected.  Each one made
