@@ -5,6 +5,14 @@ All notable changes to jsonquery-nv are recorded here. The format is
 package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with the pre-1.0 rule that a breaking change bumps the MINOR number.
 
+## 0.1.4 — 2026-12-02
+
+### Changed
+
+- Internal: the slice bounds call `int.clamp` in place of the private `held`. The bounds are `0` and the length, or `-1` and the length less one, so the lower bound is never above the upper one. No public signature and no answer changed.
+
+This release requires novo 0.26.10 or later.
+
 ## Unreleased
 
 ### Fixed
